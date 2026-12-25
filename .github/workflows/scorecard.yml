@@ -3,12 +3,8 @@
 # permissions, branch rules, signed releases, fuzzing…). The findings go to the Security tab's code scanning, and
 # the score to scorecard.dev. It only reports: nothing here can stop a merge.
 name: scorecard
+# Fork: manual dispatch only; upstream automatic triggers are stopped.
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: '29 5 * * 2'
-  branch_protection_rule:
   workflow_dispatch:
 permissions: {}
 jobs:

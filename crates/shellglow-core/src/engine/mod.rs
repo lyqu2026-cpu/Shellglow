@@ -232,7 +232,7 @@ impl Parts {
             keychain: Arc::new(
                 crate::secrets::OsKeychain::new("Shellglow").carrying_over(crate::legacy::KEYCHAIN),
             ),
-            vault: VaultPlace::system()?,
+            vault: VaultPlace::for_profile(profile)?,
             runner: Arc::new(SystemRunner::new(Duration::from_secs(30))),
             dialer: Arc::new(Tcp::default()),
             clock: Arc::new(SystemClock::new()),

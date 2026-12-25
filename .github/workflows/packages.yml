@@ -2,10 +2,9 @@
 name: packages
 # Builds, installs and starts every package of a release. Called by release.yml, which signs and publishes what this
 # made, and every week by scheduled.yml, which doesn't. It holds no secret and can't write to the repository.
+# Fork: manual dispatch only; upstream automatic triggers are stopped.
 on:
-  workflow_call:
-    inputs:
-      version: { description: "The version in Cargo.toml", required: true, type: string }
+  workflow_dispatch:
 permissions:
   contents: read
 env:

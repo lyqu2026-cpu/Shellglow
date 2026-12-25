@@ -1870,3 +1870,71 @@ fn a_vault_file_held_for_a_moment_is_replaced_and_one_held_on_to_stays_whole() {
     held.join().unwrap();
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_portable_vault_opens_with_the_master_password_alone_on_any_computer() {
+    // Fork: the vault of a portable copy lives in its profile folder, unbound. The rules that
+    // would tie it to the account are set aside however they arrive, and no PIN-at-start file
+    // or account-unlock slot is ever made for it.
+    let w = World::new("portable");
+    let strict = VaultRules { pin_first_open: false, ..VaultRules::default() };
+    let v = VaultFile::new(VaultPlace::portable_testing(&w.folder), w.clock.clone(), strict);
+    assert!(v.is_portable());
+    assert!(v.can_make(), "no binding is needed to make one");
+    let rules = v.rules();
+    assert!(!rules.require_binding && !rules.allow_os_unlock && rules.pin_first_open, "{rules:?}");
+    v.set_rules(strict);
+    assert!(!v.rules().require_binding && !v.rules().allow_os_unlock && v.rules().pin_first_open);
+    let code = v.create(&s(MASTER), true).unwrap().expect("a recovery code");
+    assert!(!v.is_bound(), "unbound on purpose");
+    v.set("vault/a", &s("alpha")).unwrap();
+    assert!(!w.folder.join(BIND).exists(), "nothing sealed for an account");
+    assert!(v.enable_os_unlock(&s(MASTER)).is_err(), "the account alone never opens it");
+    v.set_pin(&s("123456")).unwrap();
+    assert!(!w.folder.join(START_PIN).exists(), "no PIN-at-start file is written");
+    v.lock();
+    // Another computer, another account: the same folder, the master password alone.
+    let there = VaultFile::new(VaultPlace::portable_testing(&w.folder), w.clock.clone(), strict);
+    assert_eq!(there.check(), VaultStatus::Locked);
+    assert!(!there.account_ready());
+    there.unlock(&s(MASTER)).unwrap();
+    assert_eq!(there.get("vault/a").unwrap(), Some(s("alpha")));
+    assert!(!w.folder.join(START_PIN).exists(), "still none after a restart and a PIN");
+    // The recovery code still brings it back, still portable.
+    let restored = VaultFile::new(VaultPlace::portable_testing(&w.folder), w.clock.clone(), strict);
+    restored.restore(&code, &s("a new master pw")).unwrap();
+    assert_eq!(restored.get("vault/a").unwrap(), Some(s("alpha")));
+    let later = VaultFile::new(VaultPlace::portable_testing(&w.folder), w.clock.clone(), strict);
+    later.unlock(&s("a new master pw")).unwrap();
+}
+
+#[test]
+fn a_bound_vault_copied_into_a_portable_folder_is_restored_unbound() {
+    // Fork migration: the account's vault file copied into `Shellglow-Data` is refused as
+    // another account's until its recovery code restores it there, unbound, secrets intact.
+    let w = World::new("portable-restore");
+    let v = w.start();
+    let code = v.create(&s(MASTER), true).unwrap().unwrap();
+    v.set("vault/a", &s("alpha")).unwrap();
+    drop(v);
+    // Only the vault file travels; the sealed binding stays with the account.
+    let _ = std::fs::remove_file(w.folder.join(BIND));
+    let portable = VaultFile::new(
+        VaultPlace::portable_testing(&w.folder),
+        w.clock.clone(),
+        VaultRules::default(),
+    );
+    assert_eq!(portable.check(), VaultStatus::OtherAccount);
+    portable.restore(&code, &s("a new master pw")).unwrap();
+    assert_eq!(portable.get("vault/a").unwrap(), Some(s("alpha")));
+    assert!(!portable.is_bound());
+    assert!(!w.folder.join(BIND).exists(), "the restore left no binding behind");
+    let there = VaultFile::new(
+        VaultPlace::portable_testing(&w.folder),
+        w.clock.clone(),
+        VaultRules::default(),
+    );
+    assert_eq!(there.check(), VaultStatus::Locked);
+    there.unlock(&s("a new master pw")).unwrap();
+    assert_eq!(there.get("vault/a").unwrap(), Some(s("alpha")));
+}

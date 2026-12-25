@@ -231,10 +231,21 @@ impl Core {
         self.secrets.vault().is_bound()
     }
 
+    /// Fork: whether the vault is a portable copy's, in the profile folder and opened by the
+    /// master password alone. Unbound on purpose: no warning, and the account's keychain is
+    /// never read into it.
+    pub fn vault_portable(&self) -> bool {
+        self.secrets.vault().is_portable()
+    }
+
     // ---- moving the build's keychain vault in (ADR 0020 D10) ----
 
     /// Whether the system keychain still holds what the build kept there. Never changes anything. Blocks.
     pub fn keychain_has_secrets(&self) -> bool {
+        // Fork: a portable copy never pulls the account keychain's secrets into its folder.
+        if self.vault_portable() {
+            return false;
+        }
         let old = KeychainVault::new(self.legacy.clone());
         let listed = old.list().is_ok_and(|l| !l.is_empty());
         let own = OWN.iter().any(|n| matches!(old.own(n), Ok(Some(_))));

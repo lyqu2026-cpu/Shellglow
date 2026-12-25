@@ -97,6 +97,10 @@ impl Default for VaultRules {
 pub struct VaultPlace {
     pub folder: PathBuf,
     pub bindings: Arc<dyn BindingSource>,
+    /// Fork: a portable copy's vault, in the profile folder itself, opened by the master password
+    /// alone on any computer or account. Nothing ties it to this account, no access list is put on
+    /// its folder or file, and neither account unlock nor a PIN at start can open it.
+    pub portable: bool,
     /// The weakest password hardening a file may ask for.
     pub floor: Kdf,
     /// Always this hardening (tests only: the real one takes seconds and gigabytes).
@@ -112,10 +116,45 @@ impl VaultPlace {
         Ok(Self {
             folder: shellglow_osbind::vault_folder()?,
             bindings: Arc::new(shellglow_osbind::SystemBindings),
+            portable: false,
             floor: Kdf::SECOND,
             fixed: None,
             least_password: PASSWORD_LEAST,
         })
+    }
+    /// Fork: the vault of a portable copy, in its profile folder (`Shellglow-Data` beside the
+    /// program, or a folder chosen with `--profile`). The master password alone opens it, on any
+    /// computer: the binding source answers a fixed "portable" account and computer, so the owner
+    /// tag is the same everywhere, and it can seal nothing, so a new or restored vault is unbound.
+    pub fn portable(folder: impl Into<PathBuf>) -> Self {
+        Self {
+            folder: folder.into(),
+            bindings: Arc::new(shellglow_osbind::NoBinding {
+                account: "portable".into(),
+                machine: "portable".into(),
+            }),
+            portable: true,
+            floor: Kdf::SECOND,
+            fixed: None,
+            least_password: PASSWORD_LEAST,
+        }
+    }
+    /// Fork: where the vault of a run with this profile lives. The account's own profile keeps the
+    /// account's vault, tied to the account as upstream made it (on Windows the two folders are
+    /// the same one). Any other profile folder is a portable copy's, and its vault travels in it.
+    pub fn for_profile(profile: &Path) -> Result<Self> {
+        let own = shellglow_osbind::vault_folder()?;
+        let config = dirs::config_dir().map(|d| d.join("Shellglow"));
+        let legacy = dirs::config_dir().map(|d| d.join(crate::legacy::PROFILE));
+        let account_profile = [Some(&own), config.as_ref(), legacy.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|folder| same_folder(profile, folder));
+        if account_profile {
+            Self::system()
+        } else {
+            Ok(Self::portable(profile))
+        }
     }
     /// A vault in `folder` with cheap hardening, for tests.
     pub fn testing(folder: impl Into<PathBuf>, bindings: Arc<dyn BindingSource>) -> Self {
@@ -123,6 +162,7 @@ impl VaultPlace {
         Self {
             folder: folder.into(),
             bindings,
+            portable: false,
             floor: cheap,
             fixed: Some(cheap),
             least_password: PASSWORD_LEAST,
@@ -133,6 +173,32 @@ impl VaultPlace {
     pub fn pretend(folder: impl Into<PathBuf>) -> Self {
         let binding = shellglow_osbind::MemoryBinding::new("pretend-account", "pretend-computer");
         Self::testing(folder, Arc::new(shellglow_osbind::OneBinding(Arc::new(binding))))
+    }
+    /// Fork: a portable vault in `folder` with cheap hardening, for tests.
+    #[cfg(test)]
+    pub fn portable_testing(folder: impl Into<PathBuf>) -> Self {
+        let mut place = Self::portable(folder);
+        let cheap = Kdf { m: 64, t: 1, p: 1 };
+        place.floor = cheap;
+        place.fixed = Some(cheap);
+        place
+    }
+}
+
+/// Fork: whether two paths name the same folder, as far as can be told without touching it more
+/// than asking where it is. A folder that isn't there yet is compared as written, ignoring the
+/// case Windows ignores.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        return a == b;
+    }
+    #[cfg(windows)]
+    {
+        a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
     }
 }
 
@@ -703,7 +769,24 @@ fn refusal(status: &VaultStatus) -> Error {
 }
 
 impl VaultFile {
+    /// Fork: the rules a portable vault always lives under, whatever policy or settings say: no
+    /// binding is required (there is none to require), the account alone never opens it, and the
+    /// master password comes first in every run, so no PIN-at-start file is ever written for it.
+    fn rules_for(place: &VaultPlace, rules: VaultRules) -> VaultRules {
+        if place.portable {
+            VaultRules {
+                require_binding: false,
+                allow_os_unlock: false,
+                pin_first_open: true,
+                ..rules
+            }
+        } else {
+            rules
+        }
+    }
+
     pub fn new(place: VaultPlace, clock: Arc<dyn Clock>, rules: VaultRules) -> Self {
+        let rules = Self::rules_for(&place, rules);
         let inner = if place.folder.join(FILE).exists() { Inner::Locked } else { Inner::Missing };
         Self {
             place,
@@ -794,6 +877,7 @@ impl VaultFile {
     /// The rules from policy and settings, again. A PIN no longer allowed stops working at once, and so do a
     /// recovery code or account unlock: their slots leave the open vault's file.
     pub fn set_rules(&self, rules: VaultRules) {
+        let rules = Self::rules_for(&self.place, rules);
         {
             let mut s = guard(&self.state);
             s.rules = rules;
@@ -840,6 +924,12 @@ impl VaultFile {
                 self.forget_sealed(&gone.0, &gone.1);
             }
         }
+    }
+
+    /// Fork: whether this is a portable copy's vault, in the profile folder and opened by the
+    /// master password alone. It is unbound on purpose, so it needs no "not bound" warning.
+    pub fn is_portable(&self) -> bool {
+        self.place.portable
     }
 
     /// Whether the open vault is tied to this account; a vault without a binding needs a warning (ADR 0020 D4).
@@ -990,7 +1080,15 @@ impl VaultFile {
         if !meta.is_file() {
             return Err(VaultStatus::OtherAccount);
         }
-        for (p, folder) in [(self.place.folder.as_path(), true), (path.as_path(), false)] {
+        // Fork: a portable vault's folder and file keep the access they were given where they
+        // are; putting this account's access list on them would lock the next computer out.
+        let checked: &[(PathBuf, bool)] = if self.place.portable {
+            &[]
+        } else {
+            &[(self.place.folder.clone(), true), (path.clone(), false)]
+        };
+        for (p, folder) in checked {
+            let (p, folder) = (p.as_path(), *folder);
             match shellglow_osbind::access(p) {
                 Ok(Access::Private) => {}
                 Ok(Access::Wider) => {
@@ -1225,10 +1323,10 @@ impl VaultFile {
         let moved = if replacing { self.put_aside()? } else { Vec::new() };
         let written = (|| -> Result<()> {
             match &fresh.sealed {
-                Some(sealed) => write_atomic(&self.place.folder, BIND, sealed)?,
+                Some(sealed) => write_atomic(&self.place.folder, BIND, sealed, !self.place.portable)?,
                 None => remove_if_there(&self.place.folder.join(BIND))?,
             }
-            write_atomic(&self.place.folder, FILE, &bytes)
+            write_atomic(&self.place.folder, FILE, &bytes, !self.place.portable)
         })();
         // Locked while the password was hardened: the new vault isn't opened behind the lock. Checked and opened
         // under one hold of the state, so no lock comes in between.
@@ -1275,9 +1373,14 @@ impl VaultFile {
         }
     }
 
-    /// Makes the folder if needed, this account's alone.
+    /// Makes the folder if needed, this account's alone. Fork: a portable folder is only made;
+    /// its access is left as the place it sits in gives it, so it can move to another computer.
     fn prepare_folder(&self) -> Result<()> {
         let folder = &self.place.folder;
+        if self.place.portable {
+            std::fs::create_dir_all(folder)?;
+            return Ok(());
+        }
         if !folder.exists() {
             let mut builder = std::fs::DirBuilder::new();
             builder.recursive(true);
@@ -1359,8 +1462,9 @@ impl VaultFile {
         } else {
             self.newest_set_aside().ok_or(Error::Vault(VaultError::NothingToRestore))?
         };
-        // Only checks 2 and 3 apply: the old B is what is lost.
-        if matches!(shellglow_osbind::access(&path)?, Access::NotMine) {
+        // Only checks 2 and 3 apply: the old B is what is lost. Fork: a portable copy makes
+        // neither check, so a vault copied in from the account can be restored where it sits.
+        if !self.place.portable && matches!(shellglow_osbind::access(&path)?, Access::NotMine) {
             return Err(refusal(&VaultStatus::OtherAccount));
         }
         let parsed = read_file(&path)?;
@@ -1452,7 +1556,7 @@ impl VaultFile {
             return Err(Error::Vault(VaultError::ChangedElsewhere));
         }
         let bytes = encode_file(&opened.dek, &opened.bound, &opened.header, &opened.entries)?;
-        let staged = Staged::new(&self.place.folder, FILE, &bytes)?;
+        let staged = Staged::new(&self.place.folder, FILE, &bytes, !self.place.portable)?;
         let bind = self.place.folder.join(BIND);
         let old_bind = match std::fs::read(&bind) {
             Ok(b) => Some(b),
@@ -1460,12 +1564,12 @@ impl VaultFile {
             Err(e) => return Err(e.into()),
         };
         match &fresh.sealed {
-            Some(sealed) => write_atomic(&self.place.folder, BIND, sealed)?,
+            Some(sealed) => write_atomic(&self.place.folder, BIND, sealed, !self.place.portable)?,
             None => remove_if_there(&bind)?,
         }
         if let Err(e) = staged.commit() {
             let _ = match &old_bind {
-                Some(b) => write_atomic(&self.place.folder, BIND, b),
+                Some(b) => write_atomic(&self.place.folder, BIND, b, !self.place.portable),
                 None => remove_if_there(&bind),
             };
             return Err(e);
@@ -2051,7 +2155,7 @@ impl VaultFile {
     /// With the process lock ([`Self::hold_files`]) and then `start_writing` held.
     fn write_start_held(&self, file: &StartPin) -> Result<()> {
         let bytes = serde_json::to_vec(file)?;
-        write_atomic(&self.place.folder, START_PIN, &bytes)?;
+        write_atomic(&self.place.folder, START_PIN, &bytes, !self.place.portable)?;
         guard(&self.state).start = Some(StartInfo { since: file.since, wrong: file.wrong });
         Ok(())
     }
@@ -2370,7 +2474,7 @@ impl VaultFile {
         if on_disk.header.id != header.id || on_disk.header.counter >= header.counter {
             return Err(Error::Vault(VaultError::ChangedElsewhere));
         }
-        write_atomic(&self.place.folder, FILE, &bytes)?;
+        write_atomic(&self.place.folder, FILE, &bytes, !self.place.portable)?;
         let mut s = guard(&self.state);
         if let Some(seen) = &mut s.seen
             && seen.id == header.id
@@ -2597,7 +2701,7 @@ struct Staged {
 }
 
 impl Staged {
-    fn new(folder: &Path, name: &str, bytes: &[u8]) -> Result<Self> {
+    fn new(folder: &Path, name: &str, bytes: &[u8], private: bool) -> Result<Self> {
         use std::io::Write;
         let tag: String = crypto::random::<8>()?.iter().map(|b| format!("{b:02x}")).collect();
         let temporary = folder.join(format!("{name}.{tag}.tmp"));
@@ -2607,8 +2711,14 @@ impl Staged {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&temporary)?;
         let staged = Self { temporary, folder: folder.to_path_buf(), name: name.to_string(), done: false };
+        // Fork: a portable vault's file is not put under this account's access list; it keeps
+        // the folder's, so the next computer or account can still read it.
         #[cfg(windows)]
-        shellglow_osbind::make_private(&staged.temporary, false)?;
+        if private {
+            shellglow_osbind::make_private(&staged.temporary, false)?;
+        }
+        #[cfg(not(windows))]
+        let _ = private;
         file.write_all(bytes)?;
         file.sync_all()?;
         Ok(staged)
@@ -2634,8 +2744,8 @@ impl Drop for Staged {
 }
 
 /// Writes `name` in `folder` by writing a new file, this account's alone, and renaming it over the old one.
-fn write_atomic(folder: &Path, name: &str, bytes: &[u8]) -> Result<()> {
-    Staged::new(folder, name, bytes)?.commit()
+fn write_atomic(folder: &Path, name: &str, bytes: &[u8], private: bool) -> Result<()> {
+    Staged::new(folder, name, bytes, private)?.commit()
 }
 
 /// The vault as a store of named entries, for [`super::vault::KeychainVault`] on top of it.

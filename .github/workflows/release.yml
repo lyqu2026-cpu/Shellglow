@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 name: release
+# Fork: manual dispatch only; upstream automatic triggers are stopped.
 on:
-  push: { tags: ["v*"] }
-  # A trial run: builds and checks every file exactly as a release does, and publishes nothing. Release tags
-  # can't be moved or deleted, so a release that fails spends its version number; try it here first.
   workflow_dispatch:
 permissions:
   contents: read

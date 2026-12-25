@@ -30,6 +30,19 @@
   <a href="https://github.com/acebear17/Shellglow/issues">Issues</a>
 </p>
 
+## Fork: true-portable Windows build
+
+This fork (`lyqu2026-cpu/Shellglow`) ships one thing upstream does not: a Windows x64 zip whose
+**vault travels with the package**. Unzip it anywhere, run `shellglow.exe`, and everything —
+hosts, settings, logs and the encrypted vault (`vault.sgv`) — lives in the `Shellglow-Data`
+folder beside the program, opened by the master password alone on any computer or account.
+There is no account binding, no account unlock and no PIN at start in portable mode, so use a
+strong master password: whoever holds the folder can try passwords against it offline. Back up
+the whole folder. To bring an existing account vault along, copy `vault.sgv` into
+`Shellglow-Data` and restore it there with its recovery code; it becomes a portable vault.
+Updates are manual: download the newer zip from this fork's releases and replace the program
+files, keeping `Shellglow-Data`. Everything else is upstream Shellglow, below.
+
 ## Install
 
 > [!IMPORTANT]

@@ -3,16 +3,14 @@ name: scheduled
 # What takes too long, or varies too much, to hold up a pull request. Each night what could have broken since the
 # last; each week the packages, mutation testing and a look at the dependencies. docs/dev/ci.md says how to read it.
 # By hand: Actions > scheduled > Run workflow.
+# Fork: manual dispatch only; upstream automatic triggers are stopped.
 on:
-  schedule:
-    - cron: "23 2 * * *"
-    - cron: "41 3 * * 6"
   workflow_dispatch:
     inputs:
       suite: { description: "What to run", type: choice, options: [nightly, weekly, full], default: nightly }
       rounds: { description: "How often to run every test (a soak test: 20 or more)", type: number, default: 5 }
 concurrency:
-  group: scheduled-${{ github.ref }}-${{ github.event.schedule || github.run_id }}
+  group: scheduled-${{ github.ref }}-${{ github.run_id }}
 permissions:
   contents: read
 # As in ci.yml.

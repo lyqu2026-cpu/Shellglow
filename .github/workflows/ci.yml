@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 name: ci
 # A pull request is checked once, as a pull request; main is checked again after each merge.
+# Fork: manual dispatch only; upstream automatic triggers are stopped.
 on:
-  push: { branches: [main] }
-  pull_request:
   workflow_dispatch:
 # A newer push to a pull request makes its older run pointless: that one is cancelled. Runs on main all finish.
 concurrency:

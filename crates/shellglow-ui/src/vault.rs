@@ -287,7 +287,7 @@ impl Ui {
     /// What earlier versions kept in the keychain moves in (D10), then passwords nothing uses any more go: one
     /// after the other, as both change the vault's list of names. A vault not tied to the account says so (D4).
     fn after_open(self: &Rc<Self>) {
-        if !self.core.vault_bound() {
+        if !self.core.vault_bound() && !self.core.vault_portable() {
             self.toast(&self.say("vault-not-bound", "", ""), 1);
         }
         self.slow(
