@@ -191,21 +191,12 @@ mod tests {
         let profile = tempfile::tempdir().unwrap();
         std::fs::create_dir(profile.path().join("keys")).unwrap();
         std::fs::write(profile.path().join("keys/id"), "x").unwrap();
-        assert_eq!(
-            resolve("keys/id", profile.path()),
-            profile.path().join("keys/id")
-        );
+        assert_eq!(resolve("keys/id", profile.path()), profile.path().join("keys/id"));
         // Not under the profile: unchanged, so the working directory applies.
-        assert_eq!(
-            resolve("keys/missing", profile.path()),
-            PathBuf::from("keys/missing")
-        );
+        assert_eq!(resolve("keys/missing", profile.path()), PathBuf::from("keys/missing"));
         // Absolute and ~/ paths are never rewritten.
         let absolute = profile.path().join("keys/id");
-        assert_eq!(
-            resolve(absolute.to_str().unwrap(), profile.path()),
-            absolute
-        );
+        assert_eq!(resolve(absolute.to_str().unwrap(), profile.path()), absolute);
         assert_eq!(resolve("~/keys/id", profile.path()), expand_home("~/keys/id"));
     }
 }
