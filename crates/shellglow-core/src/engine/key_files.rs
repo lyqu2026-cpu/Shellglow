@@ -183,6 +183,7 @@ impl Core {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)] // Tests: a failure is the finding.
 mod tests {
     use super::*;
 
