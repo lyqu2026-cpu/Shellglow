@@ -1919,21 +1919,15 @@ fn a_bound_vault_copied_into_a_portable_folder_is_restored_unbound() {
     drop(v);
     // Only the vault file travels; the sealed binding stays with the account.
     let _ = std::fs::remove_file(w.folder.join(BIND));
-    let portable = VaultFile::new(
-        VaultPlace::portable_testing(&w.folder),
-        w.clock.clone(),
-        VaultRules::default(),
-    );
+    let portable =
+        VaultFile::new(VaultPlace::portable_testing(&w.folder), w.clock.clone(), VaultRules::default());
     assert_eq!(portable.check(), VaultStatus::OtherAccount);
     portable.restore(&code, &s("a new master pw")).unwrap();
     assert_eq!(portable.get("vault/a").unwrap(), Some(s("alpha")));
     assert!(!portable.is_bound());
     assert!(!w.folder.join(BIND).exists(), "the restore left no binding behind");
-    let there = VaultFile::new(
-        VaultPlace::portable_testing(&w.folder),
-        w.clock.clone(),
-        VaultRules::default(),
-    );
+    let there =
+        VaultFile::new(VaultPlace::portable_testing(&w.folder), w.clock.clone(), VaultRules::default());
     assert_eq!(there.check(), VaultStatus::Locked);
     there.unlock(&s("a new master pw")).unwrap();
     assert_eq!(there.get("vault/a").unwrap(), Some(s("alpha")));

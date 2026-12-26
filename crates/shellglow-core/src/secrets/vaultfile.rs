@@ -150,11 +150,7 @@ impl VaultPlace {
             .into_iter()
             .flatten()
             .any(|folder| same_folder(profile, folder));
-        if account_profile {
-            Self::system()
-        } else {
-            Ok(Self::portable(profile))
-        }
+        if account_profile { Self::system() } else { Ok(Self::portable(profile)) }
     }
     /// A vault in `folder` with cheap hardening, for tests.
     pub fn testing(folder: impl Into<PathBuf>, bindings: Arc<dyn BindingSource>) -> Self {
@@ -774,12 +770,7 @@ impl VaultFile {
     /// master password comes first in every run, so no PIN-at-start file is ever written for it.
     fn rules_for(place: &VaultPlace, rules: VaultRules) -> VaultRules {
         if place.portable {
-            VaultRules {
-                require_binding: false,
-                allow_os_unlock: false,
-                pin_first_open: true,
-                ..rules
-            }
+            VaultRules { require_binding: false, allow_os_unlock: false, pin_first_open: true, ..rules }
         } else {
             rules
         }
