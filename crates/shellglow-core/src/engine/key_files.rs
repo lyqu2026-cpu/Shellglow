@@ -189,15 +189,16 @@ mod tests {
 
     #[test]
     fn relative_key_paths_resolve_against_the_profile_first() {
-        let profile = tempfile::tempdir().unwrap();
-        std::fs::create_dir(profile.path().join("keys")).unwrap();
-        std::fs::write(profile.path().join("keys/id"), "x").unwrap();
-        assert_eq!(resolve("keys/id", profile.path()), profile.path().join("keys/id"));
+        let profile = std::env::temp_dir().join(format!("shellglow-keys-{}", crate::model::new_id()));
+        std::fs::create_dir_all(profile.join("keys")).unwrap();
+        std::fs::write(profile.join("keys/id"), "x").unwrap();
+        assert_eq!(resolve("keys/id", &profile), profile.join("keys/id"));
         // Not under the profile: unchanged, so the working directory applies.
-        assert_eq!(resolve("keys/missing", profile.path()), PathBuf::from("keys/missing"));
+        assert_eq!(resolve("keys/missing", &profile), PathBuf::from("keys/missing"));
         // Absolute and ~/ paths are never rewritten.
-        let absolute = profile.path().join("keys/id");
-        assert_eq!(resolve(absolute.to_str().unwrap(), profile.path()), absolute);
-        assert_eq!(resolve("~/keys/id", profile.path()), expand_home("~/keys/id"));
+        let absolute = profile.join("keys/id");
+        assert_eq!(resolve(absolute.to_str().unwrap(), &profile), absolute);
+        assert_eq!(resolve("~/keys/id", &profile), expand_home("~/keys/id"));
+        let _ = std::fs::remove_dir_all(&profile);
     }
 }
