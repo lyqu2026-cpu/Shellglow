@@ -42,6 +42,8 @@ jobs:
         shell: bash
       - name: Build the shipped binaries
         run: |
-          cargo build --locked --release -p shellglow-ui --bin shellglow -p shellglow-mcp -p shellglow-script --bin shellglow-script-worker
+          cargo build --locked --release -p shellglow-ui --bin shellglow
+          cargo build --locked --release -p shellglow-mcp --bin shellglow-mcp
+          cargo build --locked --release -p shellglow-script --bin shellglow-script-worker
           Get-ChildItem target\release\shellglow.exe, target\release\shellglow-mcp.exe, target\release\shellglow-script-worker.exe |
             ForEach-Object { "$($_.Name) $($_.Length)" }
