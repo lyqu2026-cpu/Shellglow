@@ -69,6 +69,13 @@ jobs:
             'becomes a portable vault with the same secrets. Without a recovery code it cannot'
             'be brought along; make a new vault instead.'
             ''
+            'SSH keys: keys created or imported on the Keys page live in the vault and travel'
+            'with it. A key referenced by file path travels too if the path is relative: put'
+            'the file under Shellglow-Data\keys\ and reference it as keys\<name>. Relative key'
+            'and certificate paths resolve against this folder first, then the working'
+            'directory. Importing the key into the vault is preferred (encrypted); a plaintext'
+            'key file here is only as safe as its passphrase.'
+            ''
             'Updating is manual: download the newer zip from the fork releases and replace the'
             'program files, keeping this Shellglow-Data folder.'
           ) -join "`r`n"

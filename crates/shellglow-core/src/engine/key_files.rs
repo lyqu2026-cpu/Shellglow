@@ -4,6 +4,7 @@
 use super::{Core, Host, Key, KeyMaterial, Secret, expand_home, lock};
 use crate::{Error, Result, import, words};
 use std::io;
+use std::path::{Component, Path, PathBuf};
 
 // Additional literal paths are already retained by the OpenSSH reader. Never interpret
 // arbitrary preserved options, expand environment variables here or reach a network share.
@@ -40,15 +41,32 @@ fn inline(value: &str) -> bool {
     value.split_whitespace().next().is_some_and(|s| s.ends_with("-cert-v01@openssh.com"))
 }
 
-fn check(file: &str) -> io::Result<()> {
+/// Fork: a relative key/certificate path resolves against the profile folder
+/// first (Shellglow-Data\keys\<name> travels with the portable folder), then
+/// falls back to the process working directory as upstream. Absolute paths
+/// and ~/ are unchanged.
+fn resolve(file: &str, profile: &Path) -> PathBuf {
     let path = expand_home(file);
+    let rooted = path.is_absolute()
+        || matches!(path.components().next(), Some(Component::Prefix(_)))
+        || file.starts_with("~/")
+        || file.starts_with("~\\");
+    if rooted {
+        return path;
+    }
+    let in_profile = profile.join(&path);
+    if in_profile.is_file() { in_profile } else { path }
+}
+
+fn check(file: &str, profile: &Path) -> io::Result<()> {
+    let path = resolve(file, profile);
     if !path.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     std::fs::File::open(path).map(drop)
 }
 
-pub(super) fn warn(found: &mut import::Imported) {
+pub(super) fn warn(found: &mut import::Imported, profile: &Path) {
     let mut paths = std::collections::BTreeSet::new();
     for k in &found.keys {
         paths.extend(k.path.iter().cloned());
@@ -61,15 +79,15 @@ pub(super) fn warn(found: &mut import::Imported) {
     }
     for file in paths {
         if !import::is_elsewhere(&file)
-            && let Err(e) = check(&file)
+            && let Err(e) = check(&file, profile)
         {
             found.warnings.push(problem(&file, &e));
         }
     }
 }
 
-async fn read(file: &str) -> io::Result<zeroize::Zeroizing<String>> {
-    let path = expand_home(file);
+async fn read(file: &str, profile: &Path) -> io::Result<zeroize::Zeroizing<String>> {
+    let path = resolve(file, profile);
     let meta = tokio::fs::metadata(&path).await?;
     if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -77,11 +95,11 @@ async fn read(file: &str) -> io::Result<zeroize::Zeroizing<String>> {
     tokio::fs::read_to_string(path).await.map(zeroize::Zeroizing::new)
 }
 
-async fn certificate(value: &str) -> Result<String> {
+async fn certificate(value: &str, profile: &Path) -> Result<String> {
     let (text, name) = if inline(value) {
         (zeroize::Zeroizing::new(value.to_owned()), "CertificateFile")
     } else {
-        (read(value).await.map_err(|e| Error::Invalid(problem(value, &e)))?, value)
+        (read(value, profile).await.map_err(|e| Error::Invalid(problem(value, &e)))?, value)
     };
     let cert = russh::keys::Certificate::from_openssh(text.trim()).map_err(|_| {
         Error::Invalid(format!("{name} · {}", words::say("Choose a valid OpenSSH user certificate.")))
@@ -104,7 +122,7 @@ impl Core {
             .or(loose)
             .ok_or_else(|| Error::NotFound("the key this host uses".into()))?;
         let cert = match k.certificate.as_deref() {
-            Some(s) => Some(certificate(s).await?),
+            Some(s) => Some(certificate(s, &self.profile).await?),
             None => None,
         };
         let mut keys = Vec::new();
@@ -128,7 +146,7 @@ impl Core {
                 if !seen.insert(path.clone()) {
                     continue;
                 }
-                let text = match read(&path).await {
+                let text = match read(&path, &self.profile).await {
                     Ok(t) => t,
                     Err(e) => {
                         warnings.push(problem(&path, &e));
@@ -161,5 +179,33 @@ impl Core {
             return Err(Error::NotFound(format!("the private half of {}", k.label)));
         }
         Ok((keys, warnings))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_key_paths_resolve_against_the_profile_first() {
+        let profile = tempfile::tempdir().unwrap();
+        std::fs::create_dir(profile.path().join("keys")).unwrap();
+        std::fs::write(profile.path().join("keys/id"), "x").unwrap();
+        assert_eq!(
+            resolve("keys/id", profile.path()),
+            profile.path().join("keys/id")
+        );
+        // Not under the profile: unchanged, so the working directory applies.
+        assert_eq!(
+            resolve("keys/missing", profile.path()),
+            PathBuf::from("keys/missing")
+        );
+        // Absolute and ~/ paths are never rewritten.
+        let absolute = profile.path().join("keys/id");
+        assert_eq!(
+            resolve(absolute.to_str().unwrap(), profile.path()),
+            absolute
+        );
+        assert_eq!(resolve("~/keys/id", profile.path()), expand_home("~/keys/id"));
     }
 }

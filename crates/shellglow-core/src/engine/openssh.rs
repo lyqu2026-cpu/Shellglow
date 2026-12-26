@@ -89,7 +89,7 @@ impl Core {
         }
         let config = source.config().ok_or(Error::Cancelled)?;
         let mut found = import::vet(import::import_ssh_config_from(config, &cx));
-        super::key_files::warn(&mut found);
+        super::key_files::warn(&mut found, &self.profile);
         let before = self.bundle()?;
         let mut after = before.clone();
         let mut report = reconcile(&source, &mut after, found.clone());

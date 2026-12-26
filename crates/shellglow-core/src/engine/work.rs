@@ -440,7 +440,7 @@ impl Core {
     /// What adding something would do.
     pub fn preview(&self, found: crate::import::Imported) -> Result<Preview> {
         let mut found = crate::import::vet(found);
-        super::key_files::warn(&mut found);
+        super::key_files::warn(&mut found, &self.profile);
         let mut all = self.bundle()?;
         let report = crate::import::merge(&mut all, found.clone());
         Ok(Self::preview_rows(found, &all, &report))

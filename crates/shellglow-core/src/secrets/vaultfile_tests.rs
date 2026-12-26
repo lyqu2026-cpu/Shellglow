@@ -1859,12 +1859,12 @@ fn a_vault_that_can_t_be_read_for_a_moment_leaves_the_start_file() {
 fn a_vault_file_held_for_a_moment_is_replaced_and_one_held_on_to_stays_whole() {
     let folder = std::env::temp_dir().join(format!("shellglow-vault-held-{}", crate::model::new_id()));
     std::fs::create_dir_all(&folder).unwrap();
-    write_atomic(&folder, FILE, b"first").unwrap();
+    write_atomic(&folder, FILE, b"first", true).unwrap();
     let held = crate::store::held_for(&folder.join(FILE), 100);
-    write_atomic(&folder, FILE, b"second").unwrap();
+    write_atomic(&folder, FILE, b"second", true).unwrap();
     held.join().unwrap();
     let held = crate::store::held_for(&folder.join(FILE), 2_000);
-    assert!(write_atomic(&folder, FILE, b"third").is_err());
+    assert!(write_atomic(&folder, FILE, b"third", true).is_err());
     assert_eq!(std::fs::read(folder.join(FILE)).unwrap(), b"second");
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     held.join().unwrap();

@@ -40,6 +40,12 @@ There is no account binding, no account unlock and no PIN at start in portable m
 strong master password: whoever holds the folder can try passwords against it offline. Back up
 the whole folder. To bring an existing account vault along, copy `vault.sgv` into
 `Shellglow-Data` and restore it there with its recovery code; it becomes a portable vault.
+SSH keys created or imported on the Keys page live in the vault and travel with it. A key
+referenced by file path also travels if the path is relative: put the file under
+`Shellglow-Data\keys\` and reference it as `keys\<name>` — relative key and certificate
+paths resolve against the profile folder first, then the working directory. Importing the
+key into the vault is preferred (encrypted); a plaintext key file in the folder is only as
+safe as its passphrase.
 Updates are manual: download the newer zip from this fork's releases and replace the program
 files, keeping `Shellglow-Data`. Everything else is upstream Shellglow, below.
 
