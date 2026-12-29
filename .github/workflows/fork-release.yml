@@ -8,12 +8,12 @@ on:
       tag:
         description: "Release tag to create"
         required: true
-        default: "v0.3.1-fork.1"
+        default: "v0.3.1-fork.2"
         type: string
       version:
         description: "Fork version in the zip name"
         required: true
-        default: "0.3.1-fork.1"
+        default: "0.3.1-fork.2"
         type: string
 permissions:
   contents: write
@@ -126,6 +126,9 @@ jobs:
 
           Existing account vault: copy ``vault.sgv`` into ``Shellglow-Data``, start Shellglow and
           restore it with its recovery code; it becomes a portable vault with the same secrets.
+
+          The local servers (FTP/SFTP/HTTP) have no single-file upload size cap in this fork
+          (upstream caps uploads at 4 GiB), so large files can be received whole.
 
           Updates are manual: replace the program files from the newer zip, keeping
           ``Shellglow-Data``. Windows x64 only; unsigned, so SmartScreen may warn. Verify the

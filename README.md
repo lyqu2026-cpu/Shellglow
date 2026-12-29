@@ -47,7 +47,10 @@ paths resolve against the profile folder first, then the working directory. Impo
 key into the vault is preferred (encrypted); a plaintext key file in the folder is only as
 safe as its passphrase.
 Updates are manual: download the newer zip from this fork's releases and replace the program
-files, keeping `Shellglow-Data`. Everything else is upstream Shellglow, below.
+files, keeping `Shellglow-Data`. The local servers (FTP/SFTP/HTTP) also drop upstream's
+4 GiB single-file upload cap in this fork, so large files can be received whole; a client
+allowed to change files can therefore fill the disk, so share folders only on networks you
+trust. Everything else is upstream Shellglow, below.
 
 ## Install
 

@@ -229,9 +229,10 @@ fn is_upload_part(name: &str) -> bool {
         && digits.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The most one upload may hold, so a client allowed to change files can't fill the disk with one file.
-/// (How much room the disk has left can't be read without code outside safe Rust or a new library.)
-pub(super) const MAX_UPLOAD: u64 = 4 << 30;
+/// The most one upload may hold. Upstream caps this at 4 GiB so a client allowed to change files
+/// can't fill the disk with one file; the fork removes the cap (large single-file transfers), so
+/// only a size that overflows u64 is refused.
+pub(super) const MAX_UPLOAD: u64 = u64::MAX;
 
 /// Whether a file of `size` bytes may grow by `more`.
 pub(super) fn fits(size: u64, more: u64) -> bool {
@@ -239,7 +240,7 @@ pub(super) fn fits(size: u64, more: u64) -> bool {
 }
 
 pub(super) fn too_large() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::FileTooLarge, "the file would be larger than 4 GiB")
+    std::io::Error::new(std::io::ErrorKind::FileTooLarge, "the file is too large")
 }
 
 /// `C:` and `C:name`.
