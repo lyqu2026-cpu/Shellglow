@@ -457,9 +457,6 @@ async fn put(stream: &mut Stream, request: &Request, ctx: &Ctx) -> std::result::
     if request.header("content-length").is_none() {
         return Err(refuse(411, "Length required").into());
     }
-    if request.body > root::MAX_UPLOAD {
-        return Err(refuse(413, "Content too large").into());
-    }
     let is_new = ctx.root.metadata(&request.path).await.is_err();
     let mut upload = ctx.root.upload(&request.path).await?;
     if request.header("expect").is_some_and(|e| e.eq_ignore_ascii_case("100-continue")) {

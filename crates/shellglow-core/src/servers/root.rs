@@ -234,9 +234,9 @@ fn is_upload_part(name: &str) -> bool {
 /// only a size that overflows u64 is refused.
 pub(super) const MAX_UPLOAD: u64 = u64::MAX;
 
-/// Whether a file of `size` bytes may grow by `more`.
+/// Whether a file of `size` bytes may grow by `more` (fork: no cap, only u64 overflow refuses).
 pub(super) fn fits(size: u64, more: u64) -> bool {
-    size.checked_add(more).is_some_and(|total| total <= MAX_UPLOAD)
+    size.checked_add(more).is_some()
 }
 
 pub(super) fn too_large() -> std::io::Error {
