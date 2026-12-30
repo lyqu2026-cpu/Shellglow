@@ -50,7 +50,8 @@ Updates are manual: download the newer zip from this fork's releases and replace
 files, keeping `Shellglow-Data`. The local servers (FTP/SFTP/HTTP) also drop upstream's
 4 GiB single-file upload cap in this fork, so large files can be received whole; a client
 allowed to change files can therefore fill the disk, so share folders only on networks you
-trust. Everything else is upstream Shellglow, below.
+trust. The HTTP server's folder page also offers browser upload (a file picker and
+drag-and-drop, with progress) when changes are allowed. Everything else is upstream Shellglow, below.
 
 ## Install
 

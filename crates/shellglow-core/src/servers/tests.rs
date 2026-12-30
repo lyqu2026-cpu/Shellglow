@@ -200,6 +200,31 @@ async fn http_serves_files_ranges_and_listings() {
 }
 
 #[tokio::test]
+async fn http_listing_offers_upload_only_when_writable() {
+    let place = Place::new();
+    let handle = run(place.config(ServerKind::Http)).await;
+    let reply = http(handle.addr(), &get("/", "")).await;
+    assert!(!reply.contains("type=\"file\""), "read-only listing offers no upload: {reply}");
+    assert!(
+        reply.contains("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n"),
+        "read-only policy unchanged: {reply}"
+    );
+    let handle = run(ServerConfig { read_only: false, ..place.config(ServerKind::Http) }).await;
+    let reply = http(handle.addr(), &get("/sub/", "")).await;
+    assert!(reply.contains("type=\"file\""), "writable listing offers upload: {reply}");
+    assert!(reply.contains("XMLHttpRequest") && reply.contains("encodeURIComponent"), "{reply}");
+    assert!(
+        reply.contains("script-src 'unsafe-inline'; connect-src 'self'"),
+        "writable policy lets the upload script run: {reply}"
+    );
+    // The name the page sends for a file with a space and a hash in it arrives as that name.
+    let put = "PUT /sub/a%20b%23c.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\
+               Content-Length: 4\r\n\r\ndata";
+    assert!(http(handle.addr(), put).await.starts_with("HTTP/1.1 201"));
+    assert_eq!(place.read("sub/a b#c.txt"), "data");
+}
+
+#[tokio::test]
 async fn http_keeps_connections_open() {
     let place = Place::new();
     let handle = run(place.config(ServerKind::Http)).await;

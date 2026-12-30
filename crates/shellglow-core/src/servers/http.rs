@@ -413,6 +413,55 @@ fn parse_range(text: &str, size: u64) -> Range {
     }
 }
 
+/// The upload area on a listing page when changes are allowed (fork addition): a file picker and
+/// drag-and-drop, each file sent with a PUT to this folder, one at a time, with its progress shown.
+/// Same-origin requests carry the browser's sign-in for this server by themselves.
+const UPLOAD: &str = r##"<div style="border:1px dashed #888;padding:1em;margin-top:1em">
+<p>Upload files into this folder: <input type="file" id="pick" multiple> or drop them here.</p>
+<div id="jobs"></div></div>
+<script>
+(function () {
+  var pick = document.getElementById('pick'), jobs = document.getElementById('jobs');
+  var queue = [], busy = false;
+  function send(files) { for (var i = 0; i < files.length; i++) queue.push(files[i]); next(); }
+  function next() {
+    if (busy || !queue.length) return;
+    busy = true;
+    var file = queue.shift();
+    var row = document.createElement('div');
+    var label = document.createElement('span'); label.textContent = file.name + ' ';
+    var bar = document.createElement('progress'); bar.max = 100; bar.value = 0;
+    var state = document.createElement('span'); state.textContent = ' uploading';
+    row.appendChild(label); row.appendChild(bar); row.appendChild(state); jobs.appendChild(row);
+    function done(failed) {
+      busy = false;
+      if (failed) row.dataset.failed = '1';
+      if (queue.length) next();
+      else if (!jobs.querySelector('[data-failed]')) location.reload();
+    }
+    var xhr = new XMLHttpRequest();
+    xhr.open('PUT', './' + encodeURIComponent(file.name));
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable && e.total > 0) bar.value = Math.round(e.loaded * 100 / e.total);
+    };
+    xhr.onload = function () {
+      if (xhr.status >= 200 && xhr.status < 300) { bar.value = 100; state.textContent = ' done'; done(false); }
+      else { state.textContent = ' failed: HTTP ' + xhr.status; done(true); }
+    };
+    xhr.onerror = function () { state.textContent = ' failed: connection error'; done(true); };
+    xhr.send(file);
+  }
+  pick.addEventListener('change', function () { send(pick.files); pick.value = ''; });
+  ['dragover', 'drop'].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      e.preventDefault();
+      if (name === 'drop') send(e.dataTransfer.files);
+    });
+  });
+})();
+</script>
+"##;
+
 async fn listing(
     stream: &mut Stream,
     request: &Request,
@@ -439,10 +488,22 @@ async fn listing(
             escape(&item.name),
         ));
     }
-    body.push_str("</table></body></html>\n");
+    body.push_str("</table>");
+    // Only a folder others may change offers uploading, and only then may the page run its script
+    // and talk back to this server; a read-only listing is exactly what it always was.
+    let writable = !ctx.config.read_only;
+    if writable {
+        body.push_str(UPLOAD);
+    }
+    body.push_str("</body></html>\n");
     let connection = if keep { "keep-alive" } else { "close" };
+    let policy = if writable {
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"
+    } else {
+        "default-src 'none'; style-src 'unsafe-inline'"
+    };
     let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nX-Content-Type-Options: nosniff\r\nConnection: {connection}\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nContent-Security-Policy: {policy}\r\nX-Content-Type-Options: nosniff\r\nConnection: {connection}\r\n\r\n",
         body.len(),
     );
     within(PATIENCE, stream.write_all(head.as_bytes())).await?;
